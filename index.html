@@ -143,7 +143,7 @@ dialog::backdrop{background:#000a}
 <section id="clientes" class="pg" data-v hidden><div class="top"><h1>Clientes</h1><button class="b p" data-a="dlg:cliente">Nuevo cliente</button></div><div class="flt"><input id="cq" type="search" placeholder="Buscar por nombre o teléfono" aria-label="Buscar clientes"></div><div id="ctab"></div></section>
 <section id="caja" class="pg" data-v hidden></section>
 <section id="reportes" class="pg" data-v hidden><div class="top"><h1>Reportes</h1><select id="rg" aria-label="Periodo" style="width:auto"><option value="1">Hoy</option><option value="7" selected>Últimos 7 días</option><option value="30">Últimos 30 días</option><option value="m">Este mes</option></select></div><div id="rep"></div></section>
-<section id="ajustes" class="pg" data-v hidden><div class="top"><h1>Ajustes</h1></div><form id="cf"></form><div id="demo" style="margin-top:32px"></div><button class="b" id="out" style="margin-top:32px" hidden>Cerrar sesión</button></section>
+<section id="ajustes" class="pg" data-v hidden><div class="top"><h1>Ajustes</h1></div><form id="cf"></form><section id="resp" style="margin-top:36px" hidden><h2>Copia de seguridad</h2><p style="margin:6px 0 12px;max-width:62ch">Descarga un archivo con todo: productos, ventas, clientes, caja y ajustes. Guárdalo fuera de este aparato, por ejemplo en Google Drive. <span id="ultima"></span></p><div class="flt"><button class="b p" data-a="copia" id="bk">Descargar copia</button><button class="b" data-a="dlg:restaurar">Restaurar una copia</button></div></section><div id="demo" style="margin-top:32px"></div><button class="b" id="out" style="margin-top:32px" hidden>Cerrar sesión</button></section>
 </main>
 <dialog id="dl"><form id="f" novalidate></form></dialog>
 <dialog id="scan" aria-labelledby="sh"><h2 id="sh">Escanear código</h2><video id="vid" muted playsinline></video><p id="sm" role="status"></p><div class="ft"><label class="b x" for="foto">Usar una foto</label><input type="file" id="foto" accept="image/*" capture="environment" hidden><button class="b p" data-a="finEscaneo">Terminar</button></div></dialog>
@@ -198,6 +198,8 @@ function fireDb(fs){
  const doc=d=>({id:d.id,path:d.path,get:()=>d.get(),set:x=>d.set(x),update:x=>d.update(x),delete:()=>d.delete(),onSnapshot:live(d)});
  const col=q=>({doc:i=>doc(i?q.doc(i):q.doc()),orderBy:(k,o)=>col(q.orderBy(k,o)),limit:n=>col(q.limit(n)),onSnapshot:live(q)});
  return{doc:p=>doc(fs.doc(p)),collection:c=>col(fs.collection(c)),
+  all:async c=>(await fs.collection(c).get({source:'server'})).docs.map(d=>[d.id,d.data()]),
+  put:async L=>{const b=fs.batch();for(const[p,d]of L)b.set(fs.doc(p),d);await b.commit()},
   tx:(p,fn)=>fs.runTransaction(async t=>{const d=fs.doc(p),s=await t.get(d);return fn({set:async x=>{t.set(d,x)},update:async x=>{t.update(d,x)}},s.data()||{})})}
 }
 async function startWeb(){
@@ -217,7 +219,7 @@ function localDb(){
  const doc=p=>({id:p.split('/').pop(),path:p,get:async()=>snap(p.split('/').pop(),m[p]),set:async d=>{m[p]=structuredClone(d);save()},update:async d=>{if(!m[p])throw{code:'invalid_argument'};Object.assign(m[p],structuredClone(d));save()},delete:async()=>{delete m[p];save()},acquire:async()=>({acquired:true}),
   onSnapshot(f){const g=()=>f(snap(p,m[p]));subs.add(g);queueMicrotask(g);return()=>subs.delete(g)}});
  const col=(c,o,n)=>({doc:i=>doc(c+'/'+(i||uid())),orderBy:(k,d)=>col(c,[k,d],n),limit:n=>col(c,o,n),onSnapshot(f){const g=()=>{let r=Object.keys(m).filter(k=>k.startsWith(c+'/')).map(k=>snap(k.slice(c.length+1),m[k]));if(o)r.sort((a,b)=>(a.data()[o[0]]-b.data()[o[0]])*(o[1]==='desc'?-1:1));f({docs:r.slice(0,n||1e9),metadata:{fromCache:false}})};subs.add(g);queueMicrotask(g);return()=>subs.delete(g)}});
- return{doc,collection:c=>col(c)}
+ return{doc,collection:c=>col(c),all:async c=>Object.keys(m).filter(k=>k.startsWith(c+'/')).map(k=>[k.slice(c.length+1),structuredClone(m[k])]),put:async L=>{for(const[p,d]of L)m[p]=structuredClone(d);save()}}
 }
 const note=t=>{$('bar').textContent=t||'';$('bar').hidden=!t};
 const why=e=>({quota_exceeded:'El almacenamiento está lleno. Exporta y borra registros antiguos.',invalid_argument:'No tienes permiso para guardar cambios aquí.','permission-denied':'Tu usuario no tiene permiso para guardar. Revisa las reglas de Firestore.','resource-exhausted':'Llegaste al límite gratuito de hoy en Firebase. Se renueva cada día.',revoked:'Se perdió la conexión. Vuelve a abrir la página.'}[e?.code]||'No se pudo guardar. Revisa la conexión e inténtalo de nuevo.');
@@ -239,6 +241,7 @@ function listen(){
  sub('P',db.collection('productos').limit(1000));sub('C',db.collection('clientes').limit(1000));
  sub('V',db.collection('ventas').orderBy('ts','desc').limit(1000));sub('M',db.collection('movimientos').orderBy('ts','desc').limit(1000));
  sub('T',db.collection('turnos').orderBy('ts','desc').limit(60));sub('K',db.collection('inventario').orderBy('ts','desc').limit(300));
+ if(db.all){$('resp').hidden=false;db.doc('config/respaldo').onSnapshot(s=>{const t=s.data()?.ts,n=t?Math.floor((Date.now()-t)/864e5):0;$('ultima').innerHTML=t?`Última copia: ${when(t)}.${n>=7?` <span class="low">Hace ${n} días</span>`:''}`:'<span class="low">Aún no has hecho ninguna.</span>'},()=>{})}
  db.doc('config/negocio').onSnapshot(s=>{S.hasCfg=s.exists;S.cfg={...DEF,...(s.data()||{})};got('cfg',s);if(!$('cf').contains(document.activeElement)&&!cfDirty)drawCfg()},bad)
 }
 
@@ -358,6 +361,22 @@ async function save(filename,data,type){
 }
 const csv=(name,rows)=>save(name+'-'+dayKey(Date.now())+'.csv','\ufeff'+rows.map(r=>r.map(x=>{x=String(x??'');if(/^[=+\-@\t]/.test(x)&&isNaN(x))x="'"+x;return'"'+x.replace(/"/g,'""')+'"'}).join(',')).join('\r\n'),'text/csv');
 
+/* ---------- copia de seguridad ---------- */
+const COLS={productos:'productos',ventas:'ventas',clientes:'clientes',movimientos:'movimientos de caja',turnos:'turnos de caja',inventario:'movimientos de inventario',config:'ajustes'};
+async function makeCopy(){
+ const b=$('bk'),t=b.textContent;b.disabled=true;b.textContent='Preparando…';
+ try{const datos={};for(const c in COLS)datos[c]=Object.fromEntries(await db.all(c));delete datos.config.respaldo;
+  const ts=Date.now();await save('copia-'+(norm(S.cfg.name).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'tienda')+'-'+dayKey(ts)+'.json',JSON.stringify({tipo:'punto-de-venta',version:1,fecha:ts,negocio:S.cfg.name,datos}),'application/json');
+  toast('Copia descargada. Guárdala en un lugar seguro.');await db.doc('config/respaldo').set({ts})}
+ finally{b.disabled=false;b.textContent=t}
+}
+async function readCopy(f){
+ let x;try{x=JSON.parse(await f.text())}catch{}
+ const obj=o=>o&&typeof o==='object'&&!Array.isArray(o);
+ if(x?.tipo!=='punto-de-venta'||x.version!==1||!obj(x.datos))return null;
+ for(const c in COLS){x.datos[c]??={};if(!obj(x.datos[c])||!Object.entries(x.datos[c]).every(([i,d])=>i&&!i.includes('/')&&obj(d)))return null}
+ return x
+}
 /* ---------- diálogos ---------- */
 const D={
 producto(id){const p=P(id)||{unit:'pza',track:true,tax:true,sku:''};return{t:id?'Editar producto':'Nuevo producto',b:'Guardar',x:id&&['Eliminar','borraP:'+id],
@@ -390,6 +409,15 @@ anular(id){const v=S.V.find(v=>v.id===id);if(!v||v.off)return;return{t:'Cancelar
 abrir(){return{t:'Abrir caja',b:'Abrir caja',h:fld('fN','Efectivo en el cajón','','',num),async go(v){if(shift())return'La caja ya está abierta.';await db.collection('turnos').doc().set({ts:Date.now(),fondo:rnd(N(v.fN))});toast('Caja abierta')}}},
 mov(){return{t:'Movimiento de caja',b:'Guardar',h:sel('fT','Tipo',[['gasto','Gasto del negocio'],['retiro','Retiro de efectivo'],['ingreso','Ingreso de efectivo']],'gasto','h')+fld('fN','Monto','','h',num)+fld('fCon','Concepto','','','placeholder="Pago a proveedor"'),async go(v){if(!(N(v.fN)>0))return'Escribe el monto.';if(!v.fCon.trim())return'Escribe el concepto.';await db.collection('movimientos').doc().set({ts:Date.now(),t:v.fT,met:'Efectivo',m:rnd(N(v.fN)),con:v.fCon.trim()});toast('Movimiento guardado')}}},
 cerrar(){const t=shift();if(!t)return;return{t:'Cerrar caja',b:'Cerrar caja',h:`<div class="big"><span>Debe haber</span><strong>${fmt(boxOf(t).exp)}</strong></div>`+fld('fN','Efectivo contado','','',num)+'<p class="w" id="dif" style="font-weight:600" aria-live="polite"></p>',live(v){const d=rnd(N(v.fN)-boxOf(t).exp);$('dif').textContent=v.fN===''?'':d?(d>0?'Sobran ':'Faltan ')+fmt(Math.abs(d)):'La caja cuadra.'},async go(v){if(v.fN==='')return'Cuenta el efectivo y escribe el total.';await db.doc('turnos/'+t.id).update({end:Date.now(),exp:boxOf(t).exp,cont:rnd(N(v.fN))});toast('Caja cerrada')}}},
+restaurar(){let n=0;return{t:'Restaurar una copia',b:'Restaurar',h:`<p class="w">Úsalo si perdiste o borraste datos por error. Lo que está en la copia vuelve a quedar como en ese día, incluidas las existencias. Lo que registraste después no se borra.</p><label class="f"><span>Archivo de la copia</span><input type="file" id="fRest" accept=".json,application/json"></label><p class="w" id="rsum" aria-live="polite"></p>`,
+ async live(){const f=$('fRest').files[0],k=++n;if(!f)return;const x=await readCopy(f);if(k!==n||!$('rsum'))return;$('rsum').textContent=x?`Copia de ${x.negocio||'tu tienda'} del ${when(x.fecha)}: ${['productos','ventas','clientes'].map(c=>Object.keys(x.datos[c]).length+' '+c).join(', ')}.`:'Este archivo no es una copia de seguridad de este sistema.'},
+ async go(){const f=$('fRest').files[0];if(!f)return'Elige el archivo de la copia.';const x=await readCopy(f);if(!x)return'Este archivo no es una copia de seguridad de este sistema.';
+ const fo=x.datos.config.folio;delete x.datos.config.folio;delete x.datos.config.respaldo;
+ const L=Object.keys(COLS).flatMap(c=>Object.entries(x.datos[c]).map(([i,d])=>[c+'/'+i,d]));
+ // El folio nunca retrocede, para no repetir números de venta.
+ if(fo)await locked('config/folio',(ref,y)=>ref.set({n:Math.max(N(y.n),N(fo.n))}));
+ for(let i=0;i<L.length;i+=300){$('rsum').textContent=`Restaurando ${i} de ${L.length}… No cierres la página.`;await db.put(L.slice(i,i+300))}
+ cfDirty=false;drawCfg();toast(`Copia restaurada: ${L.length} registros`)}}},
 importar(){return{t:'Importar productos',b:'Importar',h:`<p class="w">Desde Excel o Google Sheets, guarda la lista como CSV con estos títulos en la primera fila: nombre, codigo, categoria, costo, precio, existencia, minimo, unidad. Solo nombre y precio son obligatorios.</p><label class="f"><span>Archivo CSV</span><input type="file" id="fFile" accept=".csv,text/csv"></label><p class="w hint">Si un código ya existe, se actualizan sus datos y se conserva su existencia.</p>`,
  async go(){const f=$('fFile').files[0];if(!f)return'Elige un archivo CSV.';let tx=await f.text();if(tx.includes('\ufffd'))tx=new TextDecoder('windows-1252').decode(await f.arrayBuffer());const R=parseCsv(tx),H=(R.shift()||[]).map(h=>norm(h).trim()),ix=k=>H.indexOf(k);if(ix('nombre')<0||ix('precio')<0)return'Faltan las columnas nombre y precio en la primera fila.';
  const money=s=>{s=String(s||'').replace(/[^\d.,-]/g,'');const c=s.lastIndexOf(','),d=s.lastIndexOf('.');if(c>d)s=s.length-c-1===3&&d<0?s.replace(/,/g,''):s.replace(/\./g,'').replace(',','.');else s=s.replace(/,/g,'');return N(s)};
@@ -429,6 +457,7 @@ const A={
  borraP:id=>drop('productos',P(id),'Producto eliminado'),borraC:id=>drop('clientes',C(id),'Cliente eliminado'),
  async copiar(id){try{await navigator.clipboard.writeText(ticket(S.V.find(v=>v.id===id)));toast('Ticket copiado')}catch{toast('No se pudo copiar. Selecciona el texto del ticket.')}},
  bajar(id){const v=S.V.find(v=>v.id===id);return save('ticket-'+v.n+'.html',`<!DOCTYPE html><meta charset="utf-8"><title>Ticket ${v.n}</title><style>@page{margin:4mm}body{margin:0}pre{font:12px/1.4 monospace}</style><pre>${esc(ticket(v))}</pre><script>print()<\/script>`,'text/html')},
+ copia:makeCopy,
  csvP:()=>csv('productos',[['nombre','codigo','categoria','costo','precio','existencia','minimo','unidad'],...S.P.map(p=>[p.name,p.sku,p.cat,p.cost,p.price,p.track?p.stock:'',p.min,p.unit])]),
  csvV:()=>csv('ventas',[['folio','fecha','cliente','productos','pago','subtotal','descuento','impuesto','total','costo','estado'],...listV().map(v=>[v.n,dayKey(v.ts)+' '+new Date(v.ts).toTimeString().slice(0,5),v.cname,v.items.map(i=>i.q+' x '+i.name).join('; '),v.method,v.sub,v.disc,v.tax,v.total,v.cost,v.off?'cancelada':'pagada'])]),
  async ejemplos(){await Promise.all(DEMO.map(d=>db.doc('productos/ejemplo-'+d[1]).set({name:d[0],sku:d[1],cat:d[2],cost:d[3],price:d[4],stock:d[5],unit:d[6]||'pza',min:5,track:true,tax:true,p2:0,q2:0,demo:true})))},
