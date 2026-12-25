@@ -1,9 +1,55 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if request.auth != null
-        && request.auth.uid == 'vEo2J0wNLrZ1x5CtSM73FvWF8xr1';
+    function esAdmin() {
+      return request.auth != null && request.auth.uid == 'vEo2J0wNLrZ1x5CtSM73FvWF8xr1';
+    }
+    function yo(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function activo() {
+      return esAdmin() || (request.auth != null
+        && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.estado == 'activo');
+    }
+    function texto(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    // Tienda principal: solo el administrador.
+    match /{col}/{id} {
+      allow read, write: if esAdmin() && col in
+        ['productos', 'ventas', 'clientes', 'movimientos', 'turnos', 'inventario', 'config'];
+    }
+
+    // Cada persona crea su solicitud; solo el administrador la aprueba o bloquea.
+    match /usuarios/{uid} {
+      allow read: if esAdmin() || yo(uid);
+      allow create: if yo(uid)
+        && request.resource.data.keys().hasOnly(['nombre', 'tel', 'negocio', 'giro', 'correo', 'estado', 'ts'])
+        && request.resource.data.estado == 'pendiente'
+        && request.resource.data.correo == request.auth.token.email
+        && texto(request.resource.data.nombre, 80) && texto(request.resource.data.tel, 30)
+        && texto(request.resource.data.negocio, 60) && texto(request.resource.data.giro, 30)
+        && request.resource.data.ts is number;
+      allow update: if esAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado'])
+        && request.resource.data.estado in ['pendiente', 'activo', 'bloqueado'];
+    }
+
+    match /tiendas/{tid} {
+      allow read: if esAdmin() || (yo(resource.data.dueno) && activo());
+      allow create: if yo(request.resource.data.dueno) && activo()
+        && request.resource.data.keys().hasOnly(['dueno', 'nombre', 'giro', 'ts'])
+        && texto(request.resource.data.nombre, 60) && texto(request.resource.data.giro, 30);
+      allow update: if yo(resource.data.dueno) && activo()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'giro'])
+        && texto(request.resource.data.nombre, 60) && texto(request.resource.data.giro, 30);
+
+      // Los datos de una tienda son solo de su dueño.
+      match /{col}/{id} {
+        allow read, write: if activo()
+          && yo(get(/databases/$(database)/documents/tiendas/$(tid)).data.dueno);
+      }
     }
   }
 }
