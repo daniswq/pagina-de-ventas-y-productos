@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
 <title>Punto de venta</title>
-<meta name="claude:search" content="Punto de venta (POS) en español para una tienda o negocio pequeño. Se registran productos con precio, costo y existencias, se cobra con ticket, se llevan clientes con crédito, caja, historial de ventas y reportes. Aspecto de etiqueta de anaquel: blanco, rojo y amarillo. También: sistema de ventas, inventario, caja registradora.">
+<meta name="claude:search" content="Punto de venta (POS) en español para una tienda o negocio pequeño. Se registran productos con precio, costo y existencias, se escanean códigos de barras con la cámara o un lector, se cobra con ticket, se llevan clientes con crédito, caja, historial de ventas y reportes. Aspecto de etiqueta de anaquel: blanco, rojo y amarillo. También: sistema de ventas, inventario, caja registradora.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
 <style>
@@ -71,6 +71,8 @@ main{flex:1;min-height:0;overflow:auto}
 .no{color:var(--mute);padding:28px 0;max-width:44ch}
 .start{background:var(--bg);border-radius:3px;padding:clamp(20px,4vw,44px);margin-top:4px;display:grid;gap:16px;justify-items:start;max-width:680px}
 .start p{max-width:52ch}.start div{display:flex;flex-wrap:wrap;gap:10px}
+#scan{padding:18px}#scan video{width:100%;aspect-ratio:4/3;object-fit:cover;background:#000;border-radius:4px;display:block;margin:12px 0}
+#scan p{min-height:48px;font-weight:600}.sc{display:flex;gap:8px}.sc input{flex:1}
 /* tablas */
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th{font-size:14px;font-weight:600;color:var(--mute);text-align:left;padding:8px 10px;border-bottom:2px solid var(--ink)}
@@ -123,7 +125,7 @@ dialog::backdrop{background:#000a}
 <div id="bar" role="status" hidden></div>
 <main>
 <section id="vender" data-v>
- <div class="shelf"><div class="find"><input id="q" type="search" autocomplete="off" placeholder="Buscar producto o escanear código" aria-label="Buscar producto o escanear código"><div class="cats" id="cats"></div></div><div id="tags"></div></div>
+ <div class="shelf"><div class="find"><div class="sc"><input id="q" type="search" autocomplete="off" placeholder="Buscar producto o escanear código" aria-label="Buscar producto o escanear código"><button class="b" data-a="escanear:venta">Escanear</button></div><div class="cats" id="cats"></div></div><div id="tags"></div></div>
  <aside id="tk" aria-label="Venta actual"><div class="hd"><h2>Venta actual</h2><span><button class="l" data-a="vaciar" id="clr">Vaciar</button><button class="l" id="back" data-a="hoja">Volver</button></span></div>
  <div id="lines"></div>
  <div class="opt"><select id="cid" aria-label="Cliente"></select><label for="disc">Descuento</label><input id="disc" type="number" min="0" step="any" inputmode="decimal" placeholder="0"><select id="dt" aria-label="Tipo de descuento" style="padding-inline:8px"><option value="%">%</option><option value="$">$</option></select></div>
@@ -141,6 +143,7 @@ dialog::backdrop{background:#000a}
 <section id="ajustes" class="pg" data-v hidden><div class="top"><h1>Ajustes</h1></div><form id="cf"></form><div id="demo" style="margin-top:32px"></div></section>
 </main>
 <dialog id="dl"><form id="f" novalidate></form></dialog>
+<dialog id="scan" aria-labelledby="sh"><h2 id="sh">Escanear código</h2><video id="vid" muted playsinline></video><p id="sm" role="status"></p><div class="ft"><label class="b x" for="foto">Usar una foto</label><input type="file" id="foto" accept="image/*" capture="environment" hidden><button class="b p" data-a="finEscaneo">Terminar</button></div></dialog>
 <div id="toast" popover="manual" role="status"><span></span><button class="l" hidden>Deshacer</button></div>
 <script>
 {
@@ -233,7 +236,7 @@ function drawTags(){
  const cs=cats();if(cat&&!cs.includes(cat))cat='';
  $('cats').innerHTML=cs.length?['',...cs].map(c=>`<button data-a="cat:${esc(c)}" aria-pressed="${c===cat}">${esc(c||'Todo')}</button>`).join(''):'';
  const r=found(),inC=Object.fromEntries(cart.items.map(i=>[i.id,i.q]));
- $('q').parentNode.hidden=!S.P.length;
+ $('q').closest('.find').hidden=!S.P.length;
  if(!S.ready.P)$('tags').innerHTML=S.P.length?$('tags').innerHTML:empty('Cargando productos…');
  if(!S.P.length&&S.ready.P){$('tags').innerHTML=`<div class="start"><h1>Prepara tu tienda para vender</h1><p>Registra tu primer producto con su precio y aparecerá aquí, listo para cobrar. En Ajustes eliges la moneda, el impuesto y los datos del ticket.</p><div><button class="b p" data-a="dlg:producto">Registrar producto</button><a class="b" href="#ajustes">Datos del negocio</a><button class="b" data-a="dlg:importar">Importar CSV</button></div><p class="hint">¿Solo quieres probar? <button class="l" data-a="ejemplos">Cargar 12 productos de ejemplo</button> Se quitan con un botón en Ajustes.</p></div>`;return}
  if(!S.P.length)return;
@@ -334,10 +337,10 @@ const csv=(name,rows)=>save(name+'-'+dayKey(Date.now())+'.csv','\ufeff'+rows.map
 /* ---------- diálogos ---------- */
 const D={
 producto(id){const p=P(id)||{unit:'pza',track:true,tax:true,sku:''};return{t:id?'Editar producto':'Nuevo producto',b:'Guardar',x:id&&['Eliminar','borraP:'+id],
- h:fld('fName','Nombre',p.name,'','maxlength="80"')+fld('fSku','Código o código de barras',p.sku,'h')+fld('fCat','Categoría',p.cat,'h','list="dc"')+`<datalist id="dc">${cats().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`+fld('fPrice','Precio de venta',p.price,'t',num)+fld('fCost','Costo',p.cost||'','t',num)+sel('fUnit','Se vende por',[['pza','Pieza'],['kg','Kilo'],['g','Gramo'],['l','Litro'],['m','Metro'],['caja','Caja'],['serv','Servicio']],p.unit,'t')+fld('fP2','Precio de mayoreo',p.p2||'','h',num)+fld('fQ2','Mayoreo desde (cantidad)',p.q2||'','h',num)+chk('fTrack','Controlar existencias',p.track)+(id?'':fld('fStock','Existencia inicial','','h',num))+fld('fMin','Avisar cuando queden',p.min??'','h',num)+chk('fTax','Lleva '+esc(S.cfg.taxName||'impuesto'),p.tax!==false),
- async go(v){if(!v.fName.trim())return'Escribe el nombre del producto.';if(!(N(v.fPrice)>0))return'Escribe un precio mayor que cero.';const sku=v.fSku.trim(),dup=sku&&S.P.find(x=>x.sku===sku&&x.id!==id);if(dup)return`Ese código ya lo usa ${dup.name}.`;
+ h:fld('fName','Nombre',p.name,'','maxlength="80"')+`<div class="f"><label for="fSku">Código de barras</label><div class="sc"><input id="fSku" name="fSku" value="${esc(p.sku)}" autocomplete="off"><button type="button" class="b" data-a="escanear:producto">Escanear</button></div></div>`+fld('fCat','Categoría',p.cat,'','list="dc"')+`<datalist id="dc">${cats().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`+fld('fPrice','Precio de venta',p.price,'t',num)+fld('fCost','Costo',p.cost||'','t',num)+sel('fUnit','Se vende por',[['pza','Pieza'],['kg','Kilo'],['g','Gramo'],['l','Litro'],['m','Metro'],['caja','Caja'],['serv','Servicio']],p.unit,'t')+fld('fP2','Precio de mayoreo',p.p2||'','h',num)+fld('fQ2','Mayoreo desde (cantidad)',p.q2||'','h',num)+chk('fTrack','Controlar existencias',p.track)+(id?'':fld('fStock','Existencia inicial','','h',num))+fld('fMin','Avisar cuando queden',p.min??'','h',num)+chk('fTax','Lleva '+esc(S.cfg.taxName||'impuesto'),p.tax!==false),
+ async go(v){if(!v.fName.trim())return'Escribe el nombre del producto.';if(!(N(v.fPrice)>0))return'Escribe un precio mayor que cero.';const sku=v.fSku.trim(),dup=sku&&S.P.find(x=>same(x.sku,sku)&&x.id!==id);if(dup)return`Ese código ya lo usa ${dup.name}.`;
  const d={name:v.fName.trim(),sku,cat:v.fCat.trim(),price:rnd(N(v.fPrice)),cost:N(v.fCost),unit:v.fUnit,p2:N(v.fP2),q2:N(v.fQ2),track:v.fTrack,min:N(v.fMin),tax:v.fTax};
- if(id)await db.doc('productos/'+id).update(d);else await db.collection('productos').doc().set({...d,stock:N(v.fStock)});toast(id?'Producto actualizado':'Producto registrado')}}},
+ if(id)await db.doc('productos/'+id).update(d);else{const ref=db.collection('productos').doc();await ref.set({...d,stock:N(v.fStock)});if(toCart&&(!d.track||N(v.fStock)>0||S.cfg.neg)){if(!P(ref.id))S.P=[...S.P,{...d,stock:N(v.fStock),id:ref.id}];setQ(ref.id,1)}}toast(id?'Producto actualizado':toCart&&cart.items.some(i=>P(i.id)?.sku===sku)?'Producto registrado y agregado a la venta':'Producto registrado')}}},
 stock(id){const p=P(id);if(!p)return;const k=S.K.filter(k=>k.pid===id).slice(0,8);return{t:p.name,b:'Guardar movimiento',h:`<p class="w">Hay ${qf(p.stock)} ${esc(p.unit)}.</p>`+sel('fT','Movimiento',[['in','Entrada de mercancía'],['out','Merma o salida'],['set','Conteo: fijar existencia']],'in','h')+fld('fN','Cantidad','','h',num)+fld('fC','Nuevo costo por unidad (opcional)','','',num)+(k.length?`<div class="w"><h3>Últimos movimientos</h3><table>${k.map(x=>`<tr><td>${esc(x.why)}<small>${when(x.ts)}</small></td><td class="r">${x.d>0?'+':''}${qf(x.d)}</td></tr>`).join('')}</table></div>`:''),
  async go(v){if(v.fN===''||(v.fT!=='set'&&!(N(v.fN)>0)))return'Escribe la cantidad.';const n=N(v.fN);let d;await locked('productos/'+id,(ref,x)=>{d=v.fT==='in'?n:v.fT==='out'?-n:n-N(x.stock);return ref.update({stock:+(N(x.stock)+d).toFixed(4),...(N(v.fC)>0?{cost:N(v.fC)}:{})})});await db.collection('inventario').doc().set({ts:Date.now(),pid:id,d:+d.toFixed(4),why:{in:'Entrada',out:'Merma o salida',set:'Conteo'}[v.fT]});toast('Existencias actualizadas')}}},
 cliente(id){const c=C(id)||{};return{t:id?'Editar cliente':'Nuevo cliente',b:'Guardar',x:id&&!N(c.saldo)&&['Eliminar','borraC:'+id],h:fld('fName','Nombre',c.name)+fld('fTel','Teléfono con código de país',c.tel,'h','type="tel"')+fld('fMail','Correo',c.mail,'h','type="email"')+fld('fNota','Notas',c.nota),
@@ -381,9 +384,9 @@ function open(k,a,v){
  if(!$('dl').open)$('dl').showModal();$('dl').scrollTop=0;d.live?.(vals());
  const f=$('f').querySelector('input:not([type=radio],[type=checkbox])');if(f&&matchMedia('(pointer:fine)').matches)f.focus()
 }
-let pend=null;
+let pend=null,toCart=false;
 const shut=()=>{cur=null;$('dl').close()};
-$('dl').addEventListener('close',()=>{cur=null});
+$('dl').addEventListener('close',()=>{cur=null;toCart=false});
 $('dl').addEventListener('cancel',e=>{if(busy)e.preventDefault()});
 $('f').addEventListener('input',()=>cur?.d.live?.(vals()));
 $('f').addEventListener('submit',async e=>{e.preventDefault();if(busy||!cur?.d.go)return;const o=$('ok'),t=o.textContent;busy=true;o.disabled=true;o.textContent='Guardando…';$('err').textContent='';
@@ -407,10 +410,48 @@ const A={
  async ejemplos(){await Promise.all(DEMO.map(d=>db.doc('productos/ejemplo-'+d[1]).set({name:d[0],sku:d[1],cat:d[2],cost:d[3],price:d[4],stock:d[5],unit:d[6]||'pza',min:5,track:true,tax:true,p2:0,q2:0,demo:true})))},
  async sinEjemplos(){await Promise.all(S.P.filter(p=>p.demo).map(p=>db.doc('productos/'+p.id).delete()));toast('Productos de ejemplo eliminados')}
 };
-document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const s=b.dataset.a,i=s.indexOf(':'),k=i<0?s:s.slice(0,i),r=i<0?'':s.slice(i+1);if(!db&&!['hoja','cierra'].includes(k))return toast('Todavía se están cargando tus datos');
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const s=b.dataset.a,i=s.indexOf(':'),k=i<0?s:s.slice(0,i),r=i<0?'':s.slice(i+1);if(!db&&!['hoja','cierra','finEscaneo'].includes(k))return toast('Todavía se están cargando tus datos');
  try{if(k==='dlg'){const j=r.indexOf(':');await A.dlg(j<0?r:r.slice(0,j),j<0?undefined:r.slice(j+1))}else await A[k](r)}catch(x){console.error(x);toast(why(x))}});
+
+/* ---------- escáner ---------- */
+// UPC-A y EAN-13 son el mismo código con o sin ceros a la izquierda.
+const same=(a,b)=>{a=String(a||'').trim();b=String(b||'').trim();return!!a&&(a===b||(/^\d{8,}$/.test(a)&&/^\d{8,}$/.test(b)&&a.replace(/^0+/,'')===b.replace(/^0+/,'')))};
+const byCode=c=>S.P.find(p=>same(p.sku,c));
+const newFrom=c=>{endScan();open('producto',undefined,{fSku:c});toCart=true;$('fName').focus();toast('Código nuevo. Completa el producto para registrarlo.')};
+let lib=null,cam=null,mode='',last='',lastT=0,run=0;
+const getLib=()=>lib||=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';s.integrity='sha384-BzBxP10ZE72aitqj5UMmUsbKFliP/DZqA8Wq+BNNhlIJDGoEd1tpkMYXOg9+n6sB';s.crossOrigin='anonymous';s.onload=()=>ok(window.ZXing);s.onerror=()=>{lib=null;s.remove();no({name:'lib'})};document.head.append(s)});
+const cv=document.createElement('canvas');
+// Busca un código en una imagen: k es la parte central que se analiza (1 = completa).
+function read(Z,src,W,H,k){
+ const w=W*k,h=H*k,z=Math.min(1,1280/Math.max(w,h));cv.width=Math.round(w*z);cv.height=Math.round(h*z);cv.getContext('2d',{willReadFrequently:true}).drawImage(src,(W-w)/2,(H-h)/2,w,h,0,0,cv.width,cv.height);
+ const m=new Map([[Z.DecodeHintType.POSSIBLE_FORMATS,['EAN_13','EAN_8','UPC_A','UPC_E','CODE_128','CODE_39','ITF','QR_CODE'].map(f=>Z.BarcodeFormat[f])],[Z.DecodeHintType.TRY_HARDER,true]]),d=new Z.MultiFormatReader();d.setHints(m);
+ try{return d.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))).getText().trim()}catch{return''}
+}
+let au;const beep=()=>{try{au||=new AudioContext();const o=au.createOscillator(),g=au.createGain();g.gain.value=.08;o.frequency.value=1200;o.connect(g).connect(au.destination);o.start();o.stop(au.currentTime+.09)}catch{}};
+function endScan(){run++;cam?.getTracks().forEach(t=>t.stop());cam=null;$('vid').srcObject=null;if($('scan').open)$('scan').close()}
+function gotCode(c){
+ // Se ignora el mismo código mientras siga frente a la cámara.
+ const t=Date.now(),rep=c===last&&t-lastT<1500;last=c;lastT=t;if(rep)return;beep();
+ if(mode==='producto'){endScan();if($('fSku')){$('fSku').value=c;$('fName').value?$('fPrice').focus():$('fName').focus()}return}
+ const p=byCode(c);if(!p)return newFrom(c);
+ const q=()=>cart.items.find(i=>i.id===p.id)?.q||0,b=q();A.add(p.id);$('sm').textContent=q()>b?`${p.name}, ${fmt(priceOf(p,q()))}. Van ${qf(q())}.`:`No hay más existencias de ${p.name}.`
+}
+async function scan(m){
+ mode=m;last='';const me=++run;$('sm').textContent='Abriendo la cámara…';$('vid').hidden=false;$('scan').showModal();
+ try{const Z=await getLib();if(me!==run)return;if(!navigator.mediaDevices?.getUserMedia)throw{name:'NotFoundError'};
+  const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}}}),v=$('vid');
+  if(me!==run)return st.getTracks().forEach(t=>t.stop());cam=st;v.srcObject=st;await v.play();$('sm').textContent='Apunta al código de barras.';
+  for(let i=0;me===run;i++){const c=v.videoWidth?read(Z,v,v.videoWidth,v.videoHeight,i%2?.55:1):'';if(c)gotCode(c);await sleep(120)}}
+ catch(e){if(me!==run)return;$('vid').hidden=true;$('sm').textContent=e?.name==='lib'?'No se pudo cargar el escáner. Revisa tu conexión a internet.':'La cámara no está disponible aquí. Toca “Usar una foto” o escribe el código.'}
+}
+A.escanear=scan;A.finEscaneo=endScan;
+$('scan').addEventListener('close',endScan);
+$('foto').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;$('sm').textContent='Leyendo la foto…';const u=URL.createObjectURL(f);
+ let c;try{const Z=await getLib();const im=new Image();im.src=u;await im.decode();for(const k of[1,.7,.45])if(c=read(Z,im,im.naturalWidth,im.naturalHeight,k))break}catch{}URL.revokeObjectURL(u);if(!c)return $('sm').textContent='No se ve el código en la foto. Acércate y evita los reflejos.';last='';gotCode(c)});
+// El lector conectado termina con Enter: en el campo del código no debe enviar el formulario.
+$('f').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='fSku'){e.preventDefault();($('fName').value?$('fPrice'):$('fName')).focus()}});
 $('q').addEventListener('input',drawTags);
-$('q').addEventListener('keydown',e=>{if(e.key!=='Enter')return;e.preventDefault();const v=$('q').value.trim();if(!v)return;const x=S.P.find(p=>p.sku&&p.sku===v)||(r=>r.length===1&&r[0])(found());if(x){$('q').value='';A.add(x.id)}else toast(found().length?'Hay varios productos. Elige uno.':'No hay ningún producto con ese código')});
+$('q').addEventListener('keydown',e=>{if(e.key!=='Enter')return;e.preventDefault();const v=$('q').value.trim();if(!v)return;const num=/^\d{8,}$/.test(v),x=byCode(v)||(!num&&(r=>r.length===1&&r[0])(found()));if(!x&&num){$('q').value='';drawTags();return newFrom(v)}if(x){$('q').value='';A.add(x.id)}else toast(found().length?'Hay varios productos. Elige uno.':'No hay ningún producto con ese código')});
 $('lines').addEventListener('change',e=>{if(e.target.dataset.q)setQ(e.target.dataset.q,e.target.value)});
 $('lines').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.blur()});
 $('disc').addEventListener('input',e=>{cart.disc=e.target.value;drawSum()});
