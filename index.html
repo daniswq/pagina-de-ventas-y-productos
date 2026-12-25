@@ -74,7 +74,7 @@ main{flex:1;min-height:0;overflow:auto}
 #scan{padding:18px}#scan video{width:100%;aspect-ratio:4/3;object-fit:cover;background:#000;border-radius:4px;display:block;margin:12px 0}
 #scan p{min-height:48px;font-weight:600}.sc{display:flex;gap:8px}.sc input{flex:1}
 #login{position:fixed;inset:0;z-index:6;background:var(--red);display:grid;place-items:center;padding:20px;overflow:auto}
-#lf{background:var(--bg);border-radius:6px;padding:28px;width:min(400px,100%);display:grid;gap:16px}#lf .b{width:100%}#lf .l{justify-self:center}
+#lf{background:var(--bg);border-radius:6px;padding:28px;width:min(400px,100%);display:grid;grid-template-columns:minmax(0,1fr);gap:16px}#lf>*{grid-column:1}#lf .b{width:100%}#lf .l{justify-self:center}
 /* tablas */
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th{font-size:14px;font-weight:600;color:var(--mute);text-align:left;padding:8px 10px;border-bottom:2px solid var(--ink)}
