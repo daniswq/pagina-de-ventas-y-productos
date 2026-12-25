@@ -73,6 +73,8 @@ main{flex:1;min-height:0;overflow:auto}
 .start p{max-width:52ch}.start div{display:flex;flex-wrap:wrap;gap:10px}
 #scan{padding:18px}#scan video{width:100%;aspect-ratio:4/3;object-fit:cover;background:#000;border-radius:4px;display:block;margin:12px 0}
 #scan p{min-height:48px;font-weight:600}.sc{display:flex;gap:8px}.sc input{flex:1}
+#login{position:fixed;inset:0;z-index:6;background:var(--red);display:grid;place-items:center;padding:20px;overflow:auto}
+#lf{background:var(--bg);border-radius:6px;padding:28px;width:min(400px,100%);display:grid;gap:16px}#lf .b{width:100%}#lf .l{justify-self:center}
 /* tablas */
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th{font-size:14px;font-weight:600;color:var(--mute);text-align:left;padding:8px 10px;border-bottom:2px solid var(--ink)}
@@ -123,6 +125,7 @@ dialog::backdrop{background:#000a}
 <nav aria-label="Secciones"><a href="#vender">Vender</a><a href="#productos">Productos</a><a href="#ventas">Ventas</a><a href="#clientes">Clientes</a><a href="#caja">Caja</a><a href="#reportes">Reportes</a><a href="#ajustes">Ajustes</a></nav>
 <div class="host"><claude-people></claude-people><claude-share></claude-share></div></header>
 <div id="bar" role="status" hidden></div>
+<div id="login" hidden><form id="lf"><h1>Entrar a mi tienda</h1><label class="f"><span>Correo</span><input id="lMail" type="email" autocomplete="username" required></label><label class="f"><span>Contraseña</span><input id="lPass" type="password" autocomplete="current-password" required></label><p class="err" id="lErr" role="alert"></p><button class="b p" id="lOk">Entrar</button><button type="button" class="l" id="lForgot">Olvidé mi contraseña</button></form></div>
 <main>
 <section id="vender" data-v>
  <div class="shelf"><div class="find"><div class="sc"><input id="q" type="search" autocomplete="off" placeholder="Buscar producto o escanear código" aria-label="Buscar producto o escanear código"><button class="b" data-a="escanear:venta">Escanear</button></div><div class="cats" id="cats"></div></div><div id="tags"></div></div>
@@ -140,7 +143,7 @@ dialog::backdrop{background:#000a}
 <section id="clientes" class="pg" data-v hidden><div class="top"><h1>Clientes</h1><button class="b p" data-a="dlg:cliente">Nuevo cliente</button></div><div class="flt"><input id="cq" type="search" placeholder="Buscar por nombre o teléfono" aria-label="Buscar clientes"></div><div id="ctab"></div></section>
 <section id="caja" class="pg" data-v hidden></section>
 <section id="reportes" class="pg" data-v hidden><div class="top"><h1>Reportes</h1><select id="rg" aria-label="Periodo" style="width:auto"><option value="1">Hoy</option><option value="7" selected>Últimos 7 días</option><option value="30">Últimos 30 días</option><option value="m">Este mes</option></select></div><div id="rep"></div></section>
-<section id="ajustes" class="pg" data-v hidden><div class="top"><h1>Ajustes</h1></div><form id="cf"></form><div id="demo" style="margin-top:32px"></div></section>
+<section id="ajustes" class="pg" data-v hidden><div class="top"><h1>Ajustes</h1></div><form id="cf"></form><div id="demo" style="margin-top:32px"></div><button class="b" id="out" style="margin-top:32px" hidden>Cerrar sesión</button></section>
 </main>
 <dialog id="dl"><form id="f" novalidate></form></dialog>
 <dialog id="scan" aria-labelledby="sh"><h2 id="sh">Escanear código</h2><video id="vid" muted playsinline></video><p id="sm" role="status"></p><div class="ft"><label class="b x" for="foto">Usar una foto</label><input type="file" id="foto" accept="image/*" capture="environment" hidden><button class="b p" data-a="finEscaneo">Terminar</button></div></dialog>
@@ -157,7 +160,7 @@ const COINS={USD:'Dólar (USD)',MXN:'Peso mexicano',COP:'Peso colombiano',ARS:'P
 const SYM={USD:'$',MXN:'$',COP:'$',ARS:'$',CLP:'$',PEN:'S/ ',DOP:'RD$',GTQ:'Q',HNL:'L ',NIO:'C$',CRC:'₡',BOB:'Bs ',PYG:'₲',UYU:'$',VES:'Bs ',BRL:'R$',EUR:'€'};
 const DEF={name:'',coin:'USD',tax:0,taxName:'IVA',incl:true,addr:'',tel:'',rid:'',msg:'Gracias por su compra',neg:false};
 const S={cfg:{...DEF},hasCfg:false,P:[],V:[],C:[],M:[],T:[],K:[],ready:{}};
-let db=null,view='vender',cat='',cur=null,busy=false,late=null,local=false,dls=null;
+let db=null,view='vender',cat='',cur=null,busy=false,late=null,local=false,trial=false,dls=null;
 let cart={items:[],disc:'',dt:'%',cid:''};
 const me=uid();
 
@@ -186,7 +189,27 @@ function calc(){
 }
 
 /* ---------- datos ---------- */
-// Copia local: solo cuando el archivo se abre fuera de Claude.
+// Datos de conexión de Firebase. No son secretos: el acceso lo deciden firestore.rules y la contraseña.
+const FB={apiKey:'AIzaSyB7uevMifI06MvDSRDlkCrNQyUMC3fg2Bw',authDomain:'mi-tienda-79c26.firebaseapp.com',projectId:'mi-tienda-79c26',storageBucket:'mi-tienda-79c26.firebasestorage.app',messagingSenderId:'620937797716',appId:'1:620937797716:web:05bfcd6abb3973b7a3cdc1'};
+const js=u=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>no({code:'unavailable'});document.head.append(s)});
+// Presenta Firestore con la misma forma que usa el resto de la página.
+function fireDb(fs){
+ const live=q=>(f,e)=>q.onSnapshot({includeMetadataChanges:true},f,e);
+ const doc=d=>({id:d.id,path:d.path,get:()=>d.get(),set:x=>d.set(x),update:x=>d.update(x),delete:()=>d.delete(),onSnapshot:live(d)});
+ const col=q=>({doc:i=>doc(i?q.doc(i):q.doc()),orderBy:(k,o)=>col(q.orderBy(k,o)),limit:n=>col(q.limit(n)),onSnapshot:live(q)});
+ return{doc:p=>doc(fs.doc(p)),collection:c=>col(fs.collection(c)),
+  tx:(p,fn)=>fs.runTransaction(async t=>{const d=fs.doc(p),s=await t.get(d);return fn({set:async x=>{t.set(d,x)},update:async x=>{t.update(d,x)}},s.data()||{})})}
+}
+async function startWeb(){
+ try{const v='https://www.gstatic.com/firebasejs/13.5.0/firebase-';await js(v+'app-compat.js');await Promise.all([js(v+'auth-compat.js'),js(v+'firestore-compat.js')])}catch{return note('No hay conexión a internet. Revisa tu conexión y vuelve a abrir la página.')}
+ const app=firebase.initializeApp(FB),au=app.auth(),fs=app.firestore();fs.settings({ignoreUndefinedProperties:true,merge:true});au.languageCode='es';
+ const say=t=>$('lErr').textContent=t,E={'auth/invalid-email':'Escribe un correo válido.','auth/too-many-requests':'Demasiados intentos. Espera unos minutos.','auth/network-request-failed':'No hay conexión a internet.'};
+ $('lf').addEventListener('submit',async e=>{e.preventDefault();say('');$('lOk').disabled=true;try{await au.signInWithEmailAndPassword($('lMail').value.trim(),$('lPass').value);$('lPass').value=''}catch(x){say(E[x.code]||'El correo o la contraseña no son correctos.')}$('lOk').disabled=false});
+ $('lForgot').onclick=async()=>{const m=$('lMail').value.trim();if(!m)return say('Escribe tu correo arriba y vuelve a tocar aquí.');try{await au.sendPasswordResetEmail(m);say('Si ese correo tiene acceso, te llegará un mensaje para cambiar la contraseña.')}catch(x){say(E[x.code]||'No se pudo enviar el correo. Inténtalo más tarde.')}};
+ $('out').hidden=false;$('out').onclick=async()=>{await au.signOut();try{localStorage.removeItem('posCart')}catch{}location.reload()};
+ let on=false;au.onAuthStateChanged(u=>{$('login').hidden=!!u;if(u&&!on){on=true;db=fireDb(fs);listen()}else if(!u){if(on)location.reload();else $('lMail').focus()}})
+}
+// Copia local, solo para pruebas: index.html?local
 function localDb(){
  let m={};try{m=JSON.parse(localStorage.pos||'{}')}catch{}
  const subs=new Set(),snap=(id,d)=>({id,exists:!!d,data:()=>d&&structuredClone(d),metadata:{fromCache:false}});
@@ -197,10 +220,11 @@ function localDb(){
  return{doc,collection:c=>col(c)}
 }
 const note=t=>{$('bar').textContent=t||'';$('bar').hidden=!t};
-const why=e=>({quota_exceeded:'El almacenamiento está lleno. Exporta y borra registros antiguos.',invalid_argument:'No tienes permiso para guardar cambios aquí.',revoked:'Se perdió la conexión. Vuelve a abrir la página.'}[e?.code]||'No se pudo guardar. Revisa la conexión e inténtalo de nuevo.');
+const why=e=>({quota_exceeded:'El almacenamiento está lleno. Exporta y borra registros antiguos.',invalid_argument:'No tienes permiso para guardar cambios aquí.','permission-denied':'Tu usuario no tiene permiso para guardar. Revisa las reglas de Firestore.','resource-exhausted':'Llegaste al límite gratuito de hoy en Firebase. Se renueva cada día.',revoked:'Se perdió la conexión. Vuelve a abrir la página.'}[e?.code]||'No se pudo guardar. Revisa la conexión e inténtalo de nuevo.');
 const chains={};
 // Lectura y escritura con turno, para que dos cajas no pisen la misma existencia.
 function locked(path,fn){
+ if(db.tx)return db.tx(path,fn);
  const run=async()=>{const ref=db.doc(path);for(let i=0;i<24;i++){const r=await ref.acquire({holder:me,ttlMs:1500});if(r.acquired){const s=await ref.get();return fn(ref,s.data()||{})}await sleep(200+Math.random()*200)}throw{code:'unavailable'}};
  const p=(chains[path]||Promise.resolve()).catch(()=>{}).then(run);chains[path]=p;return p
 }
@@ -209,8 +233,8 @@ const moveStock=(p,d,why)=>adjust('productos/'+p.id,'stock',d).then(()=>db.colle
 function listen(){
  const need=['P','V','C','M','T','K','cfg'];
  late=setTimeout(()=>note('Todavía no se puede conectar con tus datos. Seguimos intentando.'),1e4);
- const got=(k,s)=>{if(!s.metadata.fromCache){S.ready[k]=1;if(need.every(x=>S.ready[x])){clearTimeout(late);if(!local)note('')}}draw();if(S.ready.P&&S.ready.C&&S.ready.V&&S.ready.cfg&&pend){const d=pend;pend=null;open(d.k,d.a,d.v)}};
- const bad=()=>{clearTimeout(late);note('Se perdió la conexión con tus datos. Vuelve a abrir la página antes de seguir vendiendo.')};
+ const got=(k,s)=>{if(!s.metadata.fromCache){S.ready[k]=1;if(need.every(x=>S.ready[x])){clearTimeout(late);if(!trial)note('')}}draw();if(S.ready.P&&S.ready.C&&S.ready.V&&S.ready.cfg&&pend){const d=pend;pend=null;open(d.k,d.a,d.v)}};
+ const bad=e=>{clearTimeout(late);console.error(e);note(e?.code==='permission-denied'?'Tu usuario no tiene permiso para ver estos datos. Revisa las reglas de Firestore.':'Se perdió la conexión con tus datos. Vuelve a abrir la página antes de seguir vendiendo.')};
  const sub=(k,q)=>q.onSnapshot(s=>{S[k]=s.docs.map(d=>({...d.data(),id:d.id}));if(k==='P')S.P=S.P.filter(p=>p.name).sort((a,b)=>a.name.localeCompare(b.name,'es'));if(k==='C')S.C=S.C.filter(p=>p.name).sort((a,b)=>a.name.localeCompare(b.name,'es'));got(k,s)},bad);
  sub('P',db.collection('productos').limit(1000));sub('C',db.collection('clientes').limit(1000));
  sub('V',db.collection('ventas').orderBy('ts','desc').limit(1000));sub('M',db.collection('movimientos').orderBy('ts','desc').limit(1000));
@@ -360,7 +384,7 @@ cobrar(){const c=calc();if(!c.L.length)return;const T=c.total,pw=dec()?[5,10,20,
  if(!S.V.some(x=>x.id===ref.id))S.V=[{...s,id:ref.id},...S.V];draw();return{next:['recibo',ref.id]}}}},
 recibo(id){const v=S.V.find(v=>v.id===id);if(!v)return;const c=C(v.cid),tx=ticket(v),tel=(c?.tel||'').replace(/\D/g,'');return{t:v.off?'Venta cancelada':'Venta '+v.n,c:'Cerrar',x:!v.off&&['Cancelar venta','dlg:anular:'+id],h:`<pre class="paper" tabindex="0">${esc(tx)}</pre><div class="ft" style="justify-content:center"><button type="button" class="b" data-a="copiar:${esc(id)}">Copiar</button><button type="button" class="b" data-a="bajar:${esc(id)}">Descargar para imprimir</button><a class="b" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent('```'+tx+'```')}">WhatsApp</a></div>`}},
 anular(id){const v=S.V.find(v=>v.id===id);if(!v||v.off)return;return{t:'Cancelar la venta '+v.n,b:'Cancelar venta',c:'Conservar',h:`<p class="w">Se devuelven los productos al inventario y ${v.method==='Crédito'?'se descuentan '+fmt(v.total)+' de la cuenta del cliente':'la venta deja de contar. Devuelve '+fmt(v.total)+' al cliente'}.</p>`,
- async go(){let did=false;await locked('ventas/'+id,async(ref,x)=>{if(!x.off&&x.items){await ref.update({off:true,offTs:Date.now()});did=true}});if(!did)return'Esta venta ya estaba cancelada.';
+ async go(){let did=false;await locked('ventas/'+id,async(ref,x)=>{did=false;if(!x.off&&x.items){await ref.update({off:true,offTs:Date.now()});did=true}});if(!did)return'Esta venta ya estaba cancelada.';
  const t=shift(),j=v.items.filter(i=>i.track&&P(i.id)).map(i=>moveStock(i,i.q,'Cancelación '+v.n));if(v.method==='Crédito'&&C(v.cid))j.push(adjust('clientes/'+v.cid,'saldo',-v.total));if(v.method==='Efectivo'&&t&&v.ts<t.ts)j.push(db.collection('movimientos').doc().set({ts:Date.now(),t:'retiro',met:'Efectivo',m:v.total,con:'Devolución de la venta '+v.n}));
  const r=await Promise.allSettled(j);toast(r.some(x=>x.status==='rejected')?'Venta cancelada, pero revisa las existencias: una no se actualizó.':'Venta cancelada')}}},
 abrir(){return{t:'Abrir caja',b:'Abrir caja',h:fld('fN','Efectivo en el cajón','','',num),async go(v){if(shift())return'La caja ya está abierta.';await db.collection('turnos').doc().set({ts:Date.now(),fondo:rnd(N(v.fN))});toast('Caja abierta')}}},
@@ -469,7 +493,7 @@ async function start(d){
  if(d?.cart)cart=d.cart;pend=d?.dlg||null;drawCfg();
  if(d?.cf){cfDirty=true;for(const k in d.cf)if($(k)){if($(k).type==='checkbox')$(k).checked=d.cf[k];else $(k).value=d.cf[k]}}
  go();
- if(!window.claude?.use){local=true;try{db=localDb();localStorage.posT=1}catch{return note('Este navegador no permite guardar datos.')}note('Modo local: los datos se guardan solo en este navegador.');return listen()}
+ if(!window.claude?.use){local=true;if(!new URLSearchParams(location.search).has('local'))return startWeb();trial=true;try{db=localDb();localStorage.posT=1}catch{return note('Este navegador no permite guardar datos.')}note('Modo de prueba: los datos se guardan solo en este navegador.');return listen()}
  const wait=setTimeout(()=>note('Conectando con tus datos…'),4000);
  window.claude.use('downloads').then(x=>dls=x).catch(()=>{});
  db=await window.claude.use('db').catch(()=>null);clearTimeout(wait);
