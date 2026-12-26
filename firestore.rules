@@ -101,7 +101,9 @@ service cloud.firestore {
       }
       allow read: if esAdmin() || (yo(resource.data.dueno) && activo());
       allow get: if cajero();
+      // Una cuenta, una tienda. Solo el administrador puede tener varias.
       allow create: if yo(request.resource.data.dueno) && activo()
+        && (esAdmin() || tid == request.auth.uid + '-1')
         && request.resource.data.keys().hasOnly(['dueno', 'nombre', 'giro', 'ts'])
         && texto(request.resource.data.nombre, 60) && texto(request.resource.data.giro, 30);
       allow update: if yo(resource.data.dueno) && activo()
