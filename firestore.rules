@@ -15,10 +15,56 @@ service cloud.firestore {
       return v is string && v.size() <= max;
     }
 
-    // Tienda principal: solo el administrador.
+    // ---- Cajeros: cobran, pero no ven costos ni ventas ajenas y no cambian precios. ----
+    function cajeroActivo(ruta) {
+      return request.auth != null && get(ruta).data.estado == 'activo';
+    }
+    function cambia(claves) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(claves);
+    }
+    function cajeroLee(col, id) {
+      return col in ['productos', 'clientes']
+        || (col == 'config' && id in ['negocio', 'folio'])
+        || (col in ['ventas', 'movimientos', 'turnos'] && resource.data.cajero == request.auth.uid);
+    }
+    function cajeroCrea(col, id, ajustes) {
+      let d = request.resource.data;
+      return (col == 'ventas' && d.cajero == request.auth.uid && d.off == false && !('cost' in d)
+            && d.total is number && (d.disc == 0 || get(ajustes).data.cajDesc == true))
+        || (col in ['movimientos', 'inventario'] && d.cajero == request.auth.uid)
+        || (col == 'turnos' && d.cajero == request.auth.uid && !('end' in d))
+        || (col == 'clientes' && d.saldo == 0)
+        || (col == 'config' && id == 'folio' && d.keys().hasOnly(['n']) && d.n == 1);
+    }
+    function cajeroCambia(col, id) {
+      let d = request.resource.data;
+      return (col == 'productos' && cambia(['stock', 'lots']) && d.stock < resource.data.stock)
+        || (col == 'clientes' && cambia(['saldo']))
+        || (col == 'config' && id == 'folio' && cambia(['n']) && d.n == resource.data.n + 1)
+        || (col == 'turnos' && resource.data.cajero == request.auth.uid && !('end' in resource.data)
+            && cambia(['end', 'exp', 'cont']));
+    }
+    function solicitudCajero(uid) {
+      let d = request.resource.data;
+      return yo(uid) && d.keys().hasOnly(['nombre', 'correo', 'estado', 'ts'])
+        && d.estado == 'pendiente' && d.correo == request.auth.token.email
+        && texto(d.nombre, 80) && d.ts is number;
+    }
+
+    // Tienda principal: del administrador.
     match /{col}/{id} {
+      function cajero() {
+        return cajeroActivo(/databases/$(database)/documents/cajeros/$(request.auth.uid));
+      }
       allow read, write: if esAdmin() && col in
-        ['productos', 'ventas', 'clientes', 'movimientos', 'turnos', 'inventario', 'config'];
+        ['productos', 'ventas', 'clientes', 'movimientos', 'turnos', 'inventario', 'config', 'costos', 'cajeros'];
+      allow read: if cajeroLee(col, id) && cajero();
+      allow create: if cajeroCrea(col, id, /databases/$(database)/documents/config/negocio) && cajero();
+      allow update: if cajeroCambia(col, id) && cajero();
+    }
+    match /cajeros/{uid} {
+      allow read: if yo(uid);
+      allow create: if solicitudCajero(uid);
     }
 
     // Cada persona crea su solicitud; solo el administrador la aprueba o bloquea.
@@ -31,13 +77,30 @@ service cloud.firestore {
         && texto(request.resource.data.nombre, 80) && texto(request.resource.data.tel, 30)
         && texto(request.resource.data.negocio, 60) && texto(request.resource.data.giro, 30)
         && request.resource.data.ts is number;
+      // Un cajero no pide tienda propia: lo aprueba el dueño de la tienda que lo invitó.
+      allow create: if yo(uid)
+        && request.resource.data.keys().hasOnly(['nombre', 'correo', 'estado', 'tienda', 'ts'])
+        && request.resource.data.estado == 'cajero'
+        && request.resource.data.correo == request.auth.token.email
+        && texto(request.resource.data.nombre, 80) && texto(request.resource.data.tienda, 200)
+        && request.resource.data.ts is number;
       allow update: if esAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado'])
         && request.resource.data.estado in ['pendiente', 'activo', 'bloqueado'];
     }
 
     match /tiendas/{tid} {
+      function dueno() {
+        return get(/databases/$(database)/documents/tiendas/$(tid)).data.dueno;
+      }
+      // Si el administrador bloquea al dueño, sus cajeros también pierden el acceso.
+      function cajero() {
+        return cajeroActivo(/databases/$(database)/documents/tiendas/$(tid)/cajeros/$(request.auth.uid))
+          && (dueno() == 'vEo2J0wNLrZ1x5CtSM73FvWF8xr1'
+            || get(/databases/$(database)/documents/usuarios/$(dueno())).data.estado == 'activo');
+      }
       allow read: if esAdmin() || (yo(resource.data.dueno) && activo());
+      allow get: if cajero();
       allow create: if yo(request.resource.data.dueno) && activo()
         && request.resource.data.keys().hasOnly(['dueno', 'nombre', 'giro', 'ts'])
         && texto(request.resource.data.nombre, 60) && texto(request.resource.data.giro, 30);
@@ -45,10 +108,17 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'giro'])
         && texto(request.resource.data.nombre, 60) && texto(request.resource.data.giro, 30);
 
-      // Los datos de una tienda son solo de su dueño.
+      // Los datos de una tienda son de su dueño; sus cajeros tienen acceso limitado.
       match /{col}/{id} {
-        allow read, write: if activo()
-          && yo(get(/databases/$(database)/documents/tiendas/$(tid)).data.dueno);
+        allow read, write: if yo(dueno()) && activo();
+        allow read: if cajeroLee(col, id) && cajero();
+        allow create: if cajeroCrea(col, id, /databases/$(database)/documents/tiendas/$(tid)/config/negocio) && cajero();
+        allow update: if cajeroCambia(col, id) && cajero();
+      }
+      match /cajeros/{uid} {
+        allow read: if yo(uid);
+        allow create: if solicitudCajero(uid)
+          && exists(/databases/$(database)/documents/tiendas/$(tid));
       }
     }
   }
